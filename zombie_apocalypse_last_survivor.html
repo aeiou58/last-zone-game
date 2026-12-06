@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Zombie Apocalypse: Last Survivor</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101914;color:#fff;font-family:system-ui,-apple-system,Segoe UI,sans-serif;touch-action:none}
+canvas{display:block;width:100vw;height:100vh;background:#26372c}
+#hud{position:fixed;top:10px;left:10px;right:10px;display:flex;gap:8px;justify-content:space-between;pointer-events:none;flex-wrap:wrap}
+.pill{background:#101a17dc;border:1px solid #78908088;border-radius:12px;padding:7px 11px;font-size:13px;font-weight:700;box-shadow:0 3px 12px #0005}
+#healthOuter{display:inline-block;width:90px;height:9px;background:#493b3b;border-radius:9px;vertical-align:middle;margin-left:5px;overflow:hidden}
+#health{height:100%;width:100%;background:#75d18b;transition:width .15s}
+#tip{position:fixed;top:57px;left:50%;transform:translateX(-50%);background:#101a17c9;padding:6px 10px;border-radius:9px;font-size:12px;text-align:center;max-width:90%;pointer-events:none}
+#joystick{position:fixed;left:24px;bottom:25px;width:124px;height:124px;border-radius:50%;background:#d9e7dc25;border:2px solid #e5f3e555;touch-action:none}
+#stick{position:absolute;left:37px;top:37px;width:46px;height:46px;border-radius:50%;background:#d9e7eacc;border:2px solid #fff}
+#sprint{position:fixed;right:24px;bottom:35px;width:84px;height:84px;border-radius:50%;border:2px solid #fff8;background:#c18b42cc;color:#fff;font-weight:900;font-size:13px;touch-action:none}
+#overlay{position:fixed;inset:0;background:linear-gradient(#07100bdc,#07100bf2);display:flex;align-items:center;justify-content:center;padding:22px;text-align:center}
+.panel{max-width:440px;background:#18251f;border:1px solid #76927d88;border-radius:22px;padding:25px;box-shadow:0 15px 50px #0009}
+h1{font-size:clamp(27px,7vw,43px);line-height:1.03;margin:0 0 10px;color:#d9efdd}
+p{color:#d0ddd2;line-height:1.5}
+button.main{border:0;border-radius:12px;padding:13px 24px;background:#d49a4c;color:#17130c;font-size:16px;font-weight:900}
+.small{font-size:12px;color:#aebfb2}
+@media(min-width:800px){#joystick{width:140px;height:140px}#stick{left:43px;top:43px}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+ <div class="pill">❤️ HEALTH <span id="healthOuter"><span id="health"></span></span></div>
+ <div class="pill">📦 SUPPLIES: <span id="supplies">0</span>/8</div>
+ <div class="pill">🌙 DAY <span id="day">1</span> · <span id="timer">00:00</span></div>
+</div>
+<div id="tip">Collect glowing supply crates • Keep away from zombies • Survive 2 minutes</div>
+<div id="joystick"><div id="stick"></div></div>
+<button id="sprint">SPRINT</button>
+<div id="overlay">
+ <div class="panel">
+  <div style="font-size:48px">🧟‍♂️🌆</div>
+  <h1>ZOMBIE APOCALYPSE<br><span style="color:#d49a4c">LAST SURVIVOR</span></h1>
+  <p>Explore the abandoned city, collect 8 supply crates and survive until rescue arrives.</p>
+  <p><b>iPad:</b> Use the joystick to move. Hold SPRINT to run.<br><b>Computer:</b> WASD or arrow keys; hold Shift to sprint.</p>
+  <button class="main" id="start">START SURVIVING</button>
+  <p class="small">A small, original browser game made for your AI challenge.</p>
+ </div>
+</div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+let W=0,H=0,dpr=1, running=false, ended=false, last=0,elapsed=0,health=100,supplies=0,player,zombies=[],crates=[],particles=[];
+const keys={};let joy={x:0,y:0},sprinting=false,world={w:2200,h:1600},camera={x:0,y:0};
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
+addEventListener('resize',resize);resize();
+function rand(a,b){return a+Math.random()*(b-a)}
+function makeWorld(){
+ player={x:world.w/2,y:world.h/2,r:16,speed:190,inv:0};
+ zombies=[];crates=[];particles=[];
+ for(let i=0;i<13;i++){let a=rand(0,Math.PI*2),d=rand(300,850);zombies.push({x:player.x+Math.cos(a)*d,y:player.y+Math.sin(a)*d,r:17,speed:rand(42,67),phase:rand(0,6)})}
+ for(let i=0;i<18;i++)crates.push({x:rand(90,world.w-90),y:rand(90,world.h-90),r:13,taken:false});
+}
+function rounded(x,y,w,h,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill()}
+function drawWorld(){
+ ctx.fillStyle='#293b30';ctx.fillRect(0,0,W,H);
+ // city blocks and roads
+ ctx.save();ctx.translate(-camera.x,-camera.y);
+ ctx.fillStyle='#39433d';ctx.fillRect(0,world.h/2-95,world.w,190);ctx.fillRect(world.w/2-105,0,210,world.h);
+ ctx.strokeStyle='#c4b88a55';ctx.lineWidth=3;ctx.setLineDash([22,24]);
+ ctx.beginPath();ctx.moveTo(0,world.h/2);ctx.lineTo(world.w,world.h/2);ctx.moveTo(world.w/2,0);ctx.lineTo(world.w/2,world.h);ctx.stroke();ctx.setLineDash([]);
+ for(let x=70;x<world.w;x+=300)for(let y=70;y<world.h;y+=270){
+  if(Math.abs(x-world.w/2)<190||Math.abs(y-world.h/2)<170)continue;
+  rounded(x,y,205,165,12,'#1d2924');rounded(x+8,y+8,189,149,9,'#59635a');
+  rounded(x+22,y+22,160,112,5,'#424e45');
+  ctx.fillStyle='#242e29';for(let k=0;k<4;k++)ctx.fillRect(x+32+k*38,y+35,22,20);
+  ctx.fillStyle='#a4a18a';ctx.fillRect(x+90,y+132,28,12);
+ }
+ // scattered grass and debris
+ for(let i=0;i<120;i++){let x=(i*173)%world.w,y=(i*293)%world.h;ctx.fillStyle=i%2?'#71845b55':'#101c1755';ctx.fillRect(x,y,rand(3,9),rand(3,9))}
+ // crates
+ for(const c of crates)if(!c.taken){ctx.save();ctx.shadowColor='#ffd76a';ctx.shadowBlur=18;rounded(c.x-12,c.y-12,24,24,5,'#d49a4c');ctx.restore();ctx.strokeStyle='#63441e';ctx.lineWidth=3;ctx.strokeRect(c.x-7,c.y-7,14,14);ctx.fillStyle='#fff3b0';ctx.font='bold 10px sans-serif';ctx.fillText('+',c.x-3,c.y+4)}
+ // zombies
+ for(const z of zombies){ctx.fillStyle='#0006';ctx.beginPath();ctx.ellipse(z.x,z.y+12,17,8,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#6b9b70';ctx.beginPath();ctx.arc(z.x,z.y,15,0,Math.PI*2);ctx.fill();ctx.fillStyle='#243a2a';ctx.beginPath();ctx.arc(z.x-5,z.y-3,2,0,7);ctx.arc(z.x+5,z.y-3,2,0,7);ctx.fill();ctx.fillStyle='#d3e4c5';ctx.fillRect(z.x-5,z.y+5,10,3)}
+ // player
+ ctx.fillStyle='#0007';ctx.beginPath();ctx.ellipse(player.x,player.y+13,17,8,0,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#d7d4bd';ctx.beginPath();ctx.arc(player.x,player.y,14,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#355c74';ctx.beginPath();ctx.arc(player.x,player.y+3,11,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#e8cda4';ctx.beginPath();ctx.arc(player.x,player.y-9,7,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#d49a4c';ctx.fillRect(player.x-5,player.y+2,10,5);
+ ctx.restore();
+}
+function update(dt){
+ if(!running)return;elapsed+=dt;player.inv=Math.max(0,player.inv-dt);
+ let dx=(keys.ArrowRight||keys.d?1:0)-(keys.ArrowLeft||keys.a?1:0)+joy.x;
+ let dy=(keys.ArrowDown||keys.s?1:0)-(keys.ArrowUp||keys.w?1:0)+joy.y;
+ let len=Math.hypot(dx,dy);if(len>1){dx/=len;dy/=len}
+ let sp=player.speed*(sprinting||keys.Shift?1.55:1);
+ player.x=Math.max(25,Math.min(world.w-25,player.x+dx*sp*dt));player.y=Math.max(25,Math.min(world.h-25,player.y+dy*sp*dt));
+ for(const z of zombies){
+  let vx=player.x-z.x,vy=player.y-z.y,d=Math.hypot(vx,vy)||1;
+  z.x+=vx/d*z.speed*dt;z.y+=vy/d*z.speed*dt;z.phase+=dt;
+  if(d<29&&player.inv<=0){health-=13;player.inv=0.7;if(health<=0){health=0;finish(false)}}
+ }
+ for(const c of crates)if(!c.taken&&Math.hypot(player.x-c.x,player.y-c.y)<32){c.taken=true;supplies++;document.getElementById('supplies').textContent=supplies}
+ camera.x=Math.max(0,Math.min(world.w-W,player.x-W/2));camera.y=Math.max(0,Math.min(world.h-H,player.y-H/2));
+ document.getElementById('health').style.width=health+'%';
+ document.getElementById('timer').textContent=fmt(elapsed);
+ document.getElementById('day').textContent=Math.min(5,1+Math.floor(elapsed/24));
+ if(elapsed>=120&&supplies>=8)finish(true);else if(elapsed>=180)finish(supplies>=8);
+}
+function fmt(t){let s=Math.floor(t);return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
+function finish(win){running=false;ended=true;document.querySelector('#overlay .panel').innerHTML=`<div style="font-size:48px">${win?'🏆🚁':'🌙'}</div><h1>${win?'YOU SURVIVED!':'MISSION OVER'}</h1><p>${win?'Rescue has arrived! You collected supplies and made it through the outbreak.':'Your shelter team needs you. Try again and collect more supplies!'}</p><p><b>Supplies collected: ${supplies}/8</b><br>Time survived: ${fmt(elapsed)}</p><button class="main" onclick="location.reload()">PLAY AGAIN</button>`;document.getElementById('overlay').style.display='flex'}
+function loop(ts){let dt=Math.min((ts-last)/1000||0,0.04);last=ts;update(dt);ctx.clearRect(0,0,W,H);drawWorld();if(running)requestAnimationFrame(loop)}
+document.getElementById('start').onclick=()=>{document.getElementById('overlay').style.display='none';running=true;last=performance.now();requestAnimationFrame(loop)};
+addEventListener('keydown',e=>{keys[e.key]=true;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault()});
+addEventListener('keyup',e=>keys[e.key]=false);
+const joyEl=document.getElementById('joystick'),stick=document.getElementById('stick');let active=false,center={x:0,y:0};
+function joyStart(e){active=true;let r=joyEl.getBoundingClientRect();center={x:r.left+r.width/2,y:r.top+r.height/2};joyMove(e)}
+function joyMove(e){if(!active)return;let p=e.touches?e.touches[0]:e;let dx=p.clientX-center.x,dy=p.clientY-center.y,l=Math.hypot(dx,dy),m=38;if(l>m){dx=dx/l*m;dy=dy/l*m}joy.x=dx/m;joy.y=dy/m;stick.style.transform=`translate(${dx}px,${dy}px)`}
+function joyEnd(){active=false;joy.x=joy.y=0;stick.style.transform='translate(0,0)'}
+joyEl.addEventListener('pointerdown',e=>{joyEl.setPointerCapture(e.pointerId);joyStart(e)});joyEl.addEventListener('pointermove',joyMove);joyEl.addEventListener('pointerup',joyEnd);joyEl.addEventListener('pointercancel',joyEnd);
+const sprint=document.getElementById('sprint');sprint.addEventListener('pointerdown',e=>{sprinting=true;sprint.setPointerCapture(e.pointerId)});sprint.addEventListener('pointerup',()=>sprinting=false);sprint.addEventListener('pointercancel',()=>sprinting=false);
+makeWorld();drawWorld();
+})();
+</script>
+</body></html>
